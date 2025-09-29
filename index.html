@@ -1,0 +1,287 @@
+<!DOCTYPE html>
+<html lang="ar">
+<head>
+  <meta charset="UTF-8">
+  <title>جدول المحاضرات</title>
+  <style>
+    body {
+      font-family: "Tahoma", sans-serif;
+      direction: rtl;
+      background: #f5f5f5;
+      text-align: center;
+    }
+    h1 {
+      color: #2c3e50;
+    }
+    table {
+      width: 90%;
+      margin: 20px auto;
+      border-collapse: collapse;
+    }
+    th, td {
+      border: 1px solid #aaa;
+      padding: 10px;
+      text-align: center;
+      min-width: 120px;
+      position: relative;
+    }
+    th {
+      background: #2c3e50;
+      color: white;
+    }
+    .hidden {
+      background: #eee !important;
+      color: #ccc !important;
+    }
+    .highlight {
+      background: #dff0d8 !important;
+    }
+    button {
+      margin: 5px;
+      padding: 8px 15px;
+      border: none;
+      background: #3498db;
+      color: white;
+      border-radius: 5px;
+      cursor: pointer;
+    }
+    button:hover {
+      background: #2980b9;
+    }
+    .delete-btn {
+      position: absolute;
+      top: 2px;
+      left: 2px;
+      background: red;
+      color: white;
+      border: none;
+      border-radius: 50%;
+      width: 20px;
+      height: 20px;
+      cursor: pointer;
+      font-size: 12px;
+      line-height: 18px;
+      display: none;
+    }
+    td:hover .delete-btn {
+      display: block;
+    }
+    .delete-time-btn {
+      background: #e74c3c;
+      color: white;
+      border: none;
+      border-radius: 5px;
+      padding: 4px 8px;
+      margin-right: 5px;
+      cursor: pointer;
+      font-size: 12px;
+    }
+    .delete-time-btn:hover {
+      background: #c0392b;
+    }
+    form {
+      background: #fff;
+      width: 60%;
+      margin: 20px auto;
+      padding: 15px;
+      border-radius: 10px;
+      box-shadow: 0px 0px 8px #ccc;
+    }
+    input, select {
+      padding: 8px;
+      margin: 5px;
+      border-radius: 5px;
+      border: 1px solid #aaa;
+    }
+  </style>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.5.28/jspdf.plugin.autotable.min.js"></script>
+</head>
+<body>
+  <h1>📚 جدول المحاضرات</h1>
+
+  <div>
+    <button onclick="exportPDF()">📄 تصدير إلى PDF</button>
+    <button onclick="resetSchedule()">♻️ إعادة تعيين الجدول</button>
+  </div>
+
+  <table id="schedule">
+    <tr>
+      <th>الوقت/اليوم</th>
+      <th>الأحد</th>
+      <th>الاثنين</th>
+      <th>الثلاثاء</th>
+      <th>الأربعاء</th>
+      <th>الخميس</th>
+    </tr>
+  </table>
+
+  <form onsubmit="addLecture(event)">
+    <h3>➕ إضافة محاضرة جديدة</h3>
+    <input type="text" id="subject" placeholder="اسم المادة" required>
+    <select id="day" required>
+      <option value="">اختر اليوم</option>
+      <option value="1">الأحد</option>
+      <option value="2">الاثنين</option>
+      <option value="3">الثلاثاء</option>
+      <option value="4">الأربعاء</option>
+      <option value="5">الخميس</option>
+    </select>
+    <input type="text" id="time" placeholder="مثال: 2-4" required>
+    <button type="submit">إضافة</button>
+  </form>
+
+  <script>
+    const table = document.getElementById("schedule");
+    const colors = ["#1abc9c", "#e67e22", "#9b59b6", "#34495e", "#2ecc71", "#d35400", "#7f8c8d"];
+    const subjectColors = {};
+
+    function toggleSubject(subject) {
+      let cells = document.querySelectorAll("td");
+      cells.forEach(cell => {
+        if (cell.textContent.includes(subject)) {
+          cell.classList.toggle("hidden");
+        }
+      });
+    }
+
+    function saveSchedule() {
+      const data = [];
+      for (let i = 1; i < table.rows.length; i++) {
+        const row = table.rows[i];
+        const rowData = [];
+        for (let j = 0; j < row.cells.length; j++) {
+          rowData.push({
+            text: row.cells[j].innerText.replace("❌", "").replace("🗑", "").trim(),
+            style: row.cells[j].getAttribute("style") || "",
+            className: row.cells[j].className
+          });
+        }
+        data.push(rowData);
+      }
+      localStorage.setItem("scheduleData", JSON.stringify(data));
+    }
+
+    function loadSchedule() {
+      const saved = localStorage.getItem("scheduleData");
+      if (!saved) return;
+
+      const data = JSON.parse(saved);
+      for (let i = 0; i < data.length; i++) {
+        const row = table.insertRow();
+        for (let j = 0; j < data[i].length; j++) {
+          const cell = row.insertCell();
+          const cellData = data[i][j];
+
+          if (j === 0) {
+            cell.innerHTML = cellData.text + ' <button class="delete-time-btn" onclick="deleteTime(this)">🗑</button>';
+          } else {
+            cell.innerHTML = cellData.text === "-" 
+              ? "-" 
+              : cellData.text + ' <button class="delete-btn" onclick="deleteLecture(this)">❌</button>';
+          }
+
+          cell.className = cellData.className;
+          cell.setAttribute("style", cellData.style);
+        }
+      }
+    }
+
+    function addLecture(event) {
+      event.preventDefault();
+      const subject = document.getElementById("subject").value.trim();
+      const day = parseInt(document.getElementById("day").value);
+      const time = document.getElementById("time").value.trim();
+
+      if (!subject || !day || !time) return;
+
+      const rows = table.rows;
+      let targetRow = null;
+
+      for (let i = 1; i < rows.length; i++) {
+        if (rows[i].cells[0].textContent.includes(time)) {
+          targetRow = rows[i];
+          break;
+        }
+      }
+
+      if (!targetRow) {
+        targetRow = table.insertRow();
+        let timeCell = targetRow.insertCell();
+        timeCell.innerHTML = time + ' <button class="delete-time-btn" onclick="deleteTime(this)">🗑</button>';
+        for (let i = 1; i <= 5; i++) {
+          targetRow.insertCell().textContent = "-";
+        }
+      }
+
+      targetRow.cells[day].innerHTML = subject + 
+        ' <button class="delete-btn" onclick="deleteLecture(this)">❌</button>';
+
+      if (!table.querySelector("." + subject)) {
+        if (!subjectColors[subject]) {
+          const randomColor = colors[Math.floor(Math.random() * colors.length)];
+          subjectColors[subject] = randomColor;
+        }
+        targetRow.cells[day].style.background = subjectColors[subject];
+        targetRow.cells[day].style.color = "white";
+      } else {
+        targetRow.cells[day].className = subject;
+      }
+
+      saveSchedule();
+    }
+
+    function deleteLecture(button) {
+      const cell = button.parentElement;
+      cell.textContent = "-";
+      cell.className = ""; 
+      cell.style.background = "";
+      cell.style.color = "";
+      saveSchedule();
+    }
+
+    function deleteTime(button) {
+      const row = button.parentElement.parentElement;
+      table.deleteRow(row.rowIndex);
+      saveSchedule();
+    }
+
+    function resetSchedule() {
+      if (confirm("هل أنت متأكد أنك تريد إعادة تعيين الجدول بالكامل؟")) {
+        while (table.rows.length > 1) {
+          table.deleteRow(1);
+        }
+        localStorage.removeItem("scheduleData");
+      }
+    }
+
+    function highlightToday() {
+      const today = new Date().getDay(); 
+      if (today >= 0 && today <= 4) {
+        for (let row of table.rows) {
+          row.cells[today + 1]?.classList.add("highlight");
+        }
+      }
+    }
+
+    function exportPDF() {
+      const { jsPDF } = window.jspdf;
+      const doc = new jsPDF();
+
+      doc.text("📚 جدول المحاضرات", 105, 15, { align: "center" });
+
+      doc.autoTable({
+        html: "#schedule",
+        startY: 25,
+        styles: { halign: "center" },
+        headStyles: { fillColor: [44, 62, 80] }
+      });
+
+      doc.save("جدول-المحاضرات.pdf");
+    }
+
+    loadSchedule();
+    highlightToday();
+  </script>
+</body>
+</html>
